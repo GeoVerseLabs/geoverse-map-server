@@ -1,0 +1,76 @@
+# GeoVerse Map Server — 镜像内置的默认配置
+#
+# 只用于“拉下来就能跑”：
+#   docker run --rm -p 8080:8080 geoverselabs/geoverse-map-server
+#   浏览器打开 http://localhost:8080/admin/
+#
+# 正式部署请挂载自己的配置覆盖本文件（路径不变）：
+#   -v ./config.yaml:/etc/geoverse/config.yaml:ro
+# 完整字段说明见仓库根目录 config.example.yaml。
+#
+# 本文件归 root 所有、容器以 UID 10001 运行，因此 WebUI 自动进入只读模式；
+# 示例数据位于镜像内 /usr/share/geoverse/examples（Natural Earth 公有领域
+# 数据与演示数据，来源见 docs/OPEN_DATA.md）。
+
+server:
+  host: 0.0.0.0        # 容器内必须监听全部地址，端口映射才能到达
+  port: 8080           # 改端口时同步覆盖镜像的 HEALTHCHECK
+  cors: true
+  timeout: 30s
+
+cache:
+  enabled: true
+  max_entries: 10000
+  ttl: 5m
+  disk:
+    enabled: false     # 根文件系统按只读设计；需要持久缓存时在自己的配置里
+    dir: /var/cache/geoverse   # 开启，并给该路径挂卷（镜像已建好、属主 10001）
+    ttl: 24h
+    max_size_mb: 512
+
+auth:
+  enabled: false       # 对外暴露前务必开启；密钥用环境变量 GEOVERSE_API_KEYS 传入
+  api_keys: []
+
+mcp:
+  enabled: false
+  path: /mcp
+
+assets:
+  root: /usr/share/geoverse/examples
+  enforce_root: true
+  max_file_size_mb: 8192
+  max_memory_file_size_mb: 256
+
+sources:
+  - name: cities
+    type: geojson
+    path: /usr/share/geoverse/examples/cities.geojson
+    title: 中国主要城市
+    max_zoom: 14
+
+  - name: countries
+    type: geojson
+    path: /usr/share/geoverse/examples/ne_110m_admin_0_countries.geojson
+    title: 世界国家边界（Natural Earth 1:110m）
+    max_zoom: 8
+
+  - name: places
+    type: geojson
+    path: /usr/share/geoverse/examples/ne_110m_populated_places_simple.geojson
+    title: 世界主要城市（Natural Earth 1:110m）
+    max_zoom: 10
+
+  - name: campus_paths
+    type: geojson
+    path: /usr/share/geoverse/examples/campus_paths.geojson
+    title: 校园步行路网示例
+    max_zoom: 18
+
+networks:
+  - name: campus
+    source: campus_paths
+    default_speed_kmh: 5
+
+algorithms:
+  enabled: true

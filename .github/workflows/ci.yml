@@ -39,6 +39,18 @@ jobs:
           -v "$PWD:/work:ro" -w /work
           geoverse-map-server:ci
           -doctor -format json -config config.example.yaml
+      # The image's own default config (deploy/image/config.yaml) must open
+      # every source with nothing mounted and a read-only root — that is the
+      # `docker run -p 8080:8080 <image>` path published images promise.
+      - name: built-in config validates with nothing mounted
+        run: >-
+          docker run --rm --read-only
+          geoverse-map-server:ci
+          -validate -config /etc/geoverse/config.yaml
+      - name: multi-arch build (amd64 + arm64, no QEMU)
+        run: |
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 .
 
   # Supply-chain visibility. Deliberately observe-only for now: this is the
   # first time these tools run against this repo, so the job reports what
