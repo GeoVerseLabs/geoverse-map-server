@@ -20,11 +20,15 @@ bin/
 .gitignore
 
 # Docs and examples that do not belong in an image layer.
-# NOTE: examples/data/ is deliberately NOT excluded — config.example.yaml
-# references it, so `docker run` with the sample config works out of the box.
+# NOTE: examples/data/ is deliberately NOT excluded — the Dockerfile copies
+# it into the image as the sample data behind deploy/image/config.yaml, so
+# `docker run -p 8080:8080 <image>` works with nothing mounted.
 *.md
 docs/
 deploy/
+# ...except the image's built-in default config, which the Dockerfile copies
+# to /etc/geoverse/config.yaml.
+!deploy/image/config.yaml
 
 # Local operator config: real deployments bind-mount their own.
 config.yaml
