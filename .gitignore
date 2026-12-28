@@ -3,6 +3,8 @@ bin/
 *.gpkg
 !examples/**
 config.yaml
+# The image's built-in default config is source, not operator config.
+!deploy/image/config.yaml
 .DS_Store
 .tools/
 .cache/

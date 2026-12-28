@@ -339,17 +339,25 @@ docker compose --profile mysql up -d mysql
 单容器：
 
 ```bash
-make docker
-docker run -p 8080:8080 \
-  -v $(pwd)/config.yaml:/etc/geoverse/config.yaml \
-  -v $(pwd)/data:/data \
-  geoverse-map-server:dev
+# 什么都不挂载即可试用：镜像内置默认配置与示例数据（WebUI 只读）
+docker run --rm -p 8080:8080 geoverselabs/geoverse-map-server
+# 浏览器打开 http://localhost:8080/admin/
+
+# 正式使用：挂载自己的配置与数据覆盖内置配置
+docker run -d -p 8080:8080 \
+  -v $(pwd)/config.yaml:/etc/geoverse/config.yaml:ro \
+  -v $(pwd)/data:/data:ro \
+  geoverselabs/geoverse-map-server:0.1
 ```
+
+同一镜像（linux/amd64 + linux/arm64）同时发布到 Docker Hub
+`geoverselabs/geoverse-map-server` 与 GHCR `ghcr.io/geoverselabs/geoverse-map-server`，
+Docker Hub 拉取慢或不可达时换 GHCR 前缀即可。**首个版本 tag 推送前这两个镜像尚不存在**，
+在此之前用 `make docker` 构建本地镜像（`geoverse-map-server:dev`）代替。
 
 systemd、Kubernetes、nginx 反代、可观测与升级回滚见 **[DEPLOY.md](DEPLOY.md)**；
 现成配置在 [`deploy/`](deploy/)。基础镜像 digest 固定、SBOM/许可证/漏洞扫描
-与 Docker Hub 发布流程见 DEPLOY.md 七、八节——**Docker Hub 发布链路已搭好但
-尚未执行过真实发布**，目前仍需自行 `make docker` 构建本地镜像。
+与镜像发布流程见 DEPLOY.md 七、八节。
 
 > 两个探针（`/health`、`/readyz`）**豁免 API Key**——负载均衡器无法携带密钥，
 > 而它们只报数据源存活、不返回数据。`/metrics` 与 `/admin/*` 则要求鉴权，

@@ -63,11 +63,25 @@ docker compose --profile mysql up -d mysql
 GeoVerse Live 的 `gv-postgis`，可直接使用 `examples/config.multisource.yaml`
 连接该实例，无需再启动本 compose 的 PostGIS。
 
-### 构建镜像
+### 预构建镜像 / 本地构建
+
+不想本地构建时，在 `.env` 里把 `IMAGE` 指向已发布的镜像（见第八节），
+`docker compose up -d` 会直接拉取：
+
+```bash
+IMAGE=geoverselabs/geoverse-map-server:0.1     # 或 ghcr.io/geoverselabs/geoverse-map-server:0.1
+```
+
+本地构建：
 
 ```bash
 make docker                       # 或 docker build -t geoverse-map-server:dev .
 ```
+
+镜像内置一份默认配置（`deploy/image/config.yaml` → `/etc/geoverse/config.yaml`）
+与示例数据（`/usr/share/geoverse/examples`），所以不挂载任何东西也能启动；compose
+挂载的 `./config.yaml` 会覆盖它。`/var/cache/geoverse` 在镜像里已建好且属主为
+UID 10001，命名卷首次挂载时继承该属主，开启磁盘缓存无需额外 `chown`。
 
 > **构建上下文**：仓库内 `.tools/go`（内置 Go 工具链 252 MB）与 `.cache/`
 > （模块与构建缓存 896 MB）都由 `.dockerignore` 排除。没有它，每次
@@ -134,7 +148,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: map-server
-          image: ghcr.io/geoverselabs/geoverse-map-server:v0.1.0
+          image: ghcr.io/geoverselabs/geoverse-map-server:0.1.0   # 镜像标签不带 v 前缀
           ports: [{ containerPort: 8080 }]
           env:
             - name: GEOVERSE_API_KEYS
@@ -299,30 +313,59 @@ alpine 基础镜像同理。两处改动应在同一次提交里完成，避免 
   修复版本时阻断"），以及许可证黑名单。这一步是新的用户决策点，本轮实施
   只到"能看见问题"为止，不代为设定阻断标准。
 
-## 八、Docker Hub 发布
+## 八、镜像发布（Docker Hub + GHCR）
 
-镜像发布链路（构建 → 打标签 → 推送）已在 CI 里搭好，但**本仓库尚未执行过一次
-真实的 `docker push`**——这一步需要仓库所有者在 GitHub 配置好 Docker Hub 凭据
-后才会真正跑：
+`.github/workflows/docker-publish.yml` 在推送 `v*` 格式的 git tag（如 `v1.2.3`）时
+触发，构建 **linux/amd64 + linux/arm64** 多架构镜像，同时推送到：
 
-1. 在 Docker Hub 创建仓库 `geoverselabs/geoverse-map-server`（或替换成实际
-   使用的命名空间——这里假设复用本仓库的 GitHub 组织名 `GeoVerseLabs`，
-   Docker Hub 命名空间必须全小写）。
+| 仓库 | 地址 | 凭据 |
+|---|---|---|
+| Docker Hub | `geoverselabs/geoverse-map-server` | 需配置两个 secret（见下） |
+| GHCR | `ghcr.io/geoverselabs/geoverse-map-server` | 工作流自带的 `GITHUB_TOKEN`，无需配置 |
+
+两边内容与标签完全一致。Docker Hub 拉取慢或不可达时，把镜像前缀换成 `ghcr.io/` 即可。
+
+**标签规则**（`docker/metadata-action`，semver 类型）：
+
+| git tag | 推送的镜像标签 |
+|---|---|
+| `v1.2.3` | `1.2.3`、`1.2`（滚动指向该 minor 最新 patch）、`latest` |
+| `v1.3.0-rc.1` | 只有 `1.3.0-rc.1`——预发布**不会**移动 `latest` 与 `1.3` |
+
+镜像标签本身**不带 `v` 前缀**，git tag 侧的 `v` 只是命名习惯。生产环境建议固定到
+`1.2.3` 或 `1.2`，不要用 `latest`。
+
+**多架构构建不需要 QEMU**：构建阶段固定在 `$BUILDPLATFORM` 上交叉编译（纯 Go），
+运行阶段刻意不含任何 `RUN` 步骤。以后若要往运行阶段加 `RUN`，必须同时在工作流里加
+`docker/setup-qemu-action`，否则 arm64 构建会报 `exec format error`。CI 的 `docker`
+作业每次都会跑一遍不推送的多架构构建，提前暴露这类问题。
+
+**推送后冒烟**：工作流对两个仓库的镜像分别检查 `-version` 输出与 tag 一致、manifest
+含 arm64，并以只读根文件系统、不挂载任何东西启动，等待 `/readyz` 就绪——即 README
+承诺的 `docker run -p 8080:8080 <image>` 开箱体验。
+
+### 首次发布（仓库所有者操作一次）
+
+1. 在 Docker Hub 创建仓库 `geoverselabs/geoverse-map-server`（Docker Hub 命名空间
+   必须全小写；若实际命名空间不同，同步改工作流里的 `DOCKERHUB_IMAGE`）。
 2. GitHub 仓库 Settings → Secrets and variables → Actions，新增两个 secret：
    `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`（Docker Hub 账号设置里生成
-   Access Token，不要用账号密码）。
-3. `.github/workflows/docker-publish.yml`（见仓库根目录）在推送 `v*` 格式的
-   git tag（如 `v1.2.3`）时触发，用 `docker/metadata-action` 派生三个标签并
-   推送：`1.2.3`、`1.2`（不含 patch，滚动指向该 minor 最新 patch）、`latest`
-   ——**Docker Hub 标签本身不带 `v` 前缀**，这是 metadata-action 对 semver
-   类型的默认行为，git tag 侧的 `v` 前缀只是本仓库沿用的常见 tag 命名习惯。
-   未配置上述两个 secret 时，工作流会在登录步骤失败，不会推送残缺镜像。
-4. 首次发布前建议本地手动跑一遍（需要本机登录 Docker Hub）：
+   Access Token，权限选 Read & Write；不要用账号密码）。未配置时工作流在 Docker Hub
+   登录步骤失败，此时尚未构建，**两个仓库都不会被推送**。
+3. 打 tag 触发：
 
    ```bash
-   docker build --build-arg VERSION=1.2.3 -t geoverselabs/geoverse-map-server:1.2.3 .
-   docker run --rm geoverselabs/geoverse-map-server:1.2.3 -version
-   docker push geoverselabs/geoverse-map-server:1.2.3   # 确认无误后再打 git tag v1.2.3 触发 CI
+   git tag v0.1.0 && git push origin v0.1.0
+   ```
+
+4. GHCR 包首次推送后默认是**私有**的：到 GitHub 组织 → Packages →
+   `geoverse-map-server` → Package settings → Change visibility 改为 Public，
+   否则匿名用户 `docker pull ghcr.io/...` 会得到 `unauthorized`。
+5. 核对：
+
+   ```bash
+   docker run --rm geoverselabs/geoverse-map-server:0.1.0 -version         # geoverse 0.1.0
+   docker buildx imagetools inspect geoverselabs/geoverse-map-server:0.1.0  # 含 linux/amd64 与 linux/arm64
    ```
 
 镜像标签与 `main.version`（`-ldflags -X main.version=...`，由 Dockerfile 的
